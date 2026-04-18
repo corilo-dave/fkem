@@ -1,4 +1,13 @@
-# 3
+# FKEM prompt log
+
+## v0.0 — Infrastructure foundation
+
+Completed. See `infra/README.md` for bootstrap steps.
+Decisions: Bicep, OIDC federated credentials, westus2 region, Azure Maps Gen2 S0.
+
+---
+
+## v0.1 — Core product: user-written captions
 
 ## Prompt for v0.1
 
@@ -85,6 +94,40 @@
 > - Lighthouse CI reports mobile performance ≥90 and accessibility ≥95.
 > - `az deployment what-if` against staging shows no resource drift.
 > - Nothing logs PII. No plaintext IPs in telemetry. No secrets in logs.
+
+### Decisions made during v0.1 pre-flight
+
+| Decision | Choice | Rationale |
+|---|---|---|
+| ORM | Drizzle ORM (`drizzle-orm/mssql`) | TypeScript-native, SQL-close, lightweight |
+| Form library | React Hook Form + Zod | Standard for App Router |
+| State management | React built-in + SWR | No complex shared client state in v0.1 |
+| Image processing | `sharp` | Industry standard; handles EXIF strip, thumbnail, blurhash |
+| Map library | MapLibre GL JS + Azure Maps tiles | Stack-consistent; Azure Maps dark basemap as placeholder per §10.12 |
+| Thumbnail | 400px wide, quality 80, WebP | Reasonable default; not in spec |
+| Background jobs | `node-cron` via `instrumentation.ts` | Self-contained, no extra infra; migrate to ACA Jobs if volume grows |
+| IP salt rotation | `HMAC(baseSecret, UTCDate)` daily | Deterministic daily rotation without KV writes; base secret from KV at startup |
+| Rate limiting | DB row count per ip_hash | Acceptable at v0.1 scale; indexed |
+| Kill switch storage | `admin_settings` DB table | Simple, instant updates, durable |
+| Admin auth | Auth.js v5 + Entra ID | Standard Next.js auth; requires separate Entra app registration |
+| Azure Maps key exposure | `/api/config` route returns key at runtime | Never in build bundle; key is in browser memory but not the JS artifact |
+| `blurhash` column | Added to `submissions` table | Required by §10.4 progressive loading; omission from §3.3 |
+| `admin_settings`/`admin_actions` tables | Added | Required for kill switch + audit; omission from §3.3 |
+| Location post-submission | `PATCH /api/submissions/:id/location` authorised by `removal_token` | Spec gap: no update endpoint defined; removal_token is the submitter's credential |
+| Alt text | Optional field in form | User decision |
+| Gallery | Minimal `/gallery` route | Minimal implementation of §2.5 |
+| State machine in v0.1 | Single transaction: `draft → live` (no physical intermediate rows) | Per spec §3.7.1 "essentially instantaneous"; `caption_attempts` row still written |
+| Restore | Unlimited restores (rate-limited) until recovery window closes | Per §4.2 "any visitor can restore"; §8.4 left open; resolved in favour of unlimited |
+
+### Flags for future iterations
+
+- **IP salt KV secret**: `ip-hash-secret` must be added to Key Vault manually before first deploy (`az keyvault secret set --vault-name <kv-name> --name ip-hash-secret --value <random-32-char-string>`).
+- **Entra app registration for admin**: separate from the OIDC CI/CD app registration; `AUTH_MICROSOFT_ENTRA_ID_ID`, `AUTH_MICROSOFT_ENTRA_ID_SECRET`, `AUTH_MICROSOFT_ENTRA_ID_ISSUER`, `AUTH_SECRET` must be set as Container App environment variables.
+- **Slur list**: `src/lib/slurs.txt` is empty — seed from a reputable open-source list before go-live.
+- **Bicep not updated for v0.1**: the Container App environment variables (KV URI, App Insights connection string, auth vars) need to be added to `infra/modules/app.bicep`. Tracked for next infra pass.
+- **MapLibre tile style**: using Azure Maps `microsoft.base.darkgrey` as placeholder per §10.12; custom tile style deferred to design review.
+- **Test fixture `tests/fixtures/sample.jpg`**: must be added manually (any valid JPEG); used by E2E tests.
+- **`DECAY_VISUAL_CURVE`**: implemented for the detail page image opacity; gallery and map pin opacity also respect the curve. The exact constants (0.4 floor, 0.6 slope) are provisional and should be tuned at design review.
 
 ## Prompt for v0.2
 

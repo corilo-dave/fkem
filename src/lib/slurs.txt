@@ -1,0 +1,4 @@
+# Slur list — one term per line, lowercase.
+# Seed from: https://github.com/surge-ai/profanity or equivalent open-source list.
+# This file is intentionally empty in the repository template.
+# Populate before deploying to production.

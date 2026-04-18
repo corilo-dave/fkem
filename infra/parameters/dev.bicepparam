@@ -1,7 +1,7 @@
 using '../main.bicep'
 
 param environmentName = 'dev'
-param location = 'westus2'
+param location = 'centralus'
 param sqlAdminLogin = 'fkemadmin'
 param sqlAdminPassword = readEnvironmentVariable('SQL_ADMIN_PASSWORD', '')
 
@@ -11,7 +11,7 @@ param sqlSkuTier = 'Basic'
 param sqlCapacity = 5
 
 // Container Registry — Basic (lowest cost, not shared with prod)
-param acrSku = 'Standard'
+param acrSku = 'Basic'
 
 // Front Door WAF — Detection mode in dev so infra experiments don't block traffic
 param wafMode = 'Detection'
