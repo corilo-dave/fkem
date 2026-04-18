@@ -44,7 +44,7 @@ concurrency:
 
 env:
   BICEP_FILE: infra/main.bicep
-  DEPLOY_LOCATION: canadacentral
+  DEPLOY_LOCATION: westus2
 
 # ===========================================================================
 # JOB 1 — Lint, typecheck, unit tests  (§5.4 stage 1)
@@ -103,13 +103,15 @@ jobs:
       # what-if runs against dev parameters so PRs show the expected diff
       - name: Bicep what-if (dev)
         id: whatif
+        env:
+          SQL_ADMIN_PASSWORD: ${{ secrets.SQL_ADMIN_PASSWORD }}
         run: |
           az deployment sub what-if \
             --name "fkem-whatif-${{ github.run_id }}" \
             --location ${{ env.DEPLOY_LOCATION }} \
             --template-file ${{ env.BICEP_FILE }} \
             --parameters infra/parameters/dev.bicepparam \
-            --parameters sqlAdminPassword="${{ secrets.SQL_ADMIN_PASSWORD }}" \
+            \
             --output table 2>&1 | tee whatif-output.txt
 
       # Post the what-if result as a PR comment for visibility
@@ -222,13 +224,15 @@ jobs:
 
       - name: Deploy Bicep — dev
         id: deploy
+        env:
+          SQL_ADMIN_PASSWORD: ${{ secrets.SQL_ADMIN_PASSWORD }}
         run: |
           az deployment sub create \
             --name "fkem-dev-${{ github.run_id }}" \
             --location ${{ env.DEPLOY_LOCATION }} \
             --template-file ${{ env.BICEP_FILE }} \
             --parameters infra/parameters/dev.bicepparam \
-            --parameters sqlAdminPassword="${{ secrets.SQL_ADMIN_PASSWORD }}" \
+            \
             --query "properties.outputs" \
             --output json | tee deployment-outputs.json
 
@@ -276,13 +280,15 @@ jobs:
 
       - name: Deploy Bicep — staging
         id: deploy
+        env:
+          SQL_ADMIN_PASSWORD: ${{ secrets.SQL_ADMIN_PASSWORD }}
         run: |
           az deployment sub create \
             --name "fkem-staging-${{ github.run_id }}" \
             --location ${{ env.DEPLOY_LOCATION }} \
             --template-file ${{ env.BICEP_FILE }} \
             --parameters infra/parameters/staging.bicepparam \
-            --parameters sqlAdminPassword="${{ secrets.SQL_ADMIN_PASSWORD }}" \
+            \
             --query "properties.outputs" \
             --output json | tee deployment-outputs.json
 
@@ -323,24 +329,28 @@ jobs:
       # Run what-if against prod before the actual deployment.
       # The approval reviewer sees this output in the Actions run before approving.
       - name: Bicep what-if — prod (pre-approval preview)
+        env:
+          SQL_ADMIN_PASSWORD: ${{ secrets.SQL_ADMIN_PASSWORD }}
         run: |
           az deployment sub what-if \
             --name "fkem-prod-whatif-${{ github.run_id }}" \
             --location ${{ env.DEPLOY_LOCATION }} \
             --template-file ${{ env.BICEP_FILE }} \
             --parameters infra/parameters/prod.bicepparam \
-            --parameters sqlAdminPassword="${{ secrets.SQL_ADMIN_PASSWORD }}" \
+            \
             --output table
 
       - name: Deploy Bicep — prod
         id: deploy
+        env:
+          SQL_ADMIN_PASSWORD: ${{ secrets.SQL_ADMIN_PASSWORD }}
         run: |
           az deployment sub create \
             --name "fkem-prod-${{ github.run_id }}" \
             --location ${{ env.DEPLOY_LOCATION }} \
             --template-file ${{ env.BICEP_FILE }} \
             --parameters infra/parameters/prod.bicepparam \
-            --parameters sqlAdminPassword="${{ secrets.SQL_ADMIN_PASSWORD }}" \
+            \
             --query "properties.outputs" \
             --output json | tee deployment-outputs.json
 

@@ -103,6 +103,8 @@ The service principal needs Contributor on the subscription (to create resource 
 SUBSCRIPTION_ID="a2812da7-0182-4473-b20b-5ff7c8167f3e"
 TENANT_ID=$(az account show --query tenantId -o tsv)
 
+export MSYS_NO_PATHCONV=1
+
 az role assignment create \
   --assignee $SP_ID \
   --role "Contributor" \
@@ -146,21 +148,22 @@ Configure the `production` environment's required reviewers in the GitHub UI:
 az login
 az account set --subscription "a2812da7-0182-4473-b20b-5ff7c8167f3e"
 
+# The password is read from SQL_ADMIN_PASSWORD env var via readEnvironmentVariable() in the param file
+export SQL_ADMIN_PASSWORD="<your-sql-password>"
+
 # Validate (what-if)
 az deployment sub what-if \
   --name "fkem-dev-bootstrap" \
-  --location canadacentral \
+  --location westus2 \
   --template-file infra/main.bicep \
-  --parameters infra/parameters/dev.bicepparam \
-  --parameters sqlAdminPassword="<your-sql-password>"
+  --parameters infra/parameters/dev.bicepparam
 
 # Deploy
 az deployment sub create \
   --name "fkem-dev-bootstrap" \
-  --location canadacentral \
+  --location westus2 \
   --template-file infra/main.bicep \
-  --parameters infra/parameters/dev.bicepparam \
-  --parameters sqlAdminPassword="<your-sql-password>"
+  --parameters infra/parameters/dev.bicepparam
 ```
 
 After the first deployment succeeds, subsequent deploys run automatically via GitHub Actions.
@@ -231,7 +234,7 @@ Three role assignments are created by `main.bicep` after the Container App is de
 5. **Container App placeholder image** (`mcr.microsoft.com/azuredocs/containerapps-helloworld:latest`) is used in v0.0. Replaced with the real Next.js image in v0.1.
 6. **Front Door health probe** uses `GET /` in v0.0. Update to `HEAD /api/health` in v0.1.
 7. **Single service principal** is used for all three environments. Acceptable for a solo-operated product; isolate per-environment in a team setting.
-8. **AI Services module** deploys no resources in v0.0. Uncomment the resource block in `ai-services.bicep` when v0.2 begins. Verify GPT-4o quota availability in `canadacentral` before enabling.
+8. **AI Services module** deploys no resources in v0.0. Uncomment the resource block in `ai-services.bicep` when v0.2 begins. Verify GPT-4o quota availability in `westus2` before enabling.
 9. **Azure Maps SKU** is Gen2 S0 (pay-per-transaction). There is no free tier; first 1,000 transactions/month are billed at standard rates.
 
 ---

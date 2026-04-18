@@ -1,8 +1,9 @@
 using '../main.bicep'
 
 param environmentName = 'staging'
-param location = 'canadacentral'
+param location = 'westus2'
 param sqlAdminLogin = 'fkemadmin'
+param sqlAdminPassword = readEnvironmentVariable('SQL_ADMIN_PASSWORD', '')
 
 // SQL — Basic matches dev; staging tests prod topology at dev cost
 param sqlSkuName = 'Basic'

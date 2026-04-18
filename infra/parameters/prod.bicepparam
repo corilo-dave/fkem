@@ -1,8 +1,9 @@
 using '../main.bicep'
 
 param environmentName = 'prod'
-param location = 'canadacentral'
+param location = 'westus2'
 param sqlAdminLogin = 'fkemadmin'
+param sqlAdminPassword = readEnvironmentVariable('SQL_ADMIN_PASSWORD', '')
 
 // SQL — Basic per spec; upgrade to Standard S1 when SLA matters
 param sqlSkuName = 'Basic'

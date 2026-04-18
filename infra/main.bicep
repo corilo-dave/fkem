@@ -97,7 +97,7 @@ module monitoring 'modules/monitoring.bicep' = {
 // start (before modules execute). The workspace name is deterministic (no random suffix),
 // so we construct the full ID directly rather than using the module output.
 var workspaceKey = listKeys(
-  resourceId('rg-fkem-${environmentName}', 'Microsoft.OperationalInsights/workspaces', 'log-fkem-${environmentName}'),
+  resourceId(subscription().subscriptionId, 'rg-fkem-${environmentName}', 'Microsoft.OperationalInsights/workspaces', 'log-fkem-${environmentName}'),
   '2023-09-01'
 ).primarySharedKey
 
@@ -247,7 +247,7 @@ module roleAssignments 'modules/roleAssignments.bicep' = {
 // Maps primary key — listKeys() requires a deterministic ID known at deployment start.
 // maps-fkem-{env} has no random suffix so the name is stable.
 var mapsKey = listKeys(
-  resourceId('rg-fkem-${environmentName}', 'Microsoft.Maps/accounts', 'maps-fkem-${environmentName}'),
+  resourceId(subscription().subscriptionId, 'rg-fkem-${environmentName}', 'Microsoft.Maps/accounts', 'maps-fkem-${environmentName}'),
   '2023-06-01'
 ).primaryKey
 
