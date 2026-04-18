@@ -1,0 +1,352 @@
+# FKEM deployment pipeline — §5.4
+#
+# Triggers:
+#   pull_request → main   lint + bicep-validate + what-if (no deploy)
+#   push → main           lint + bicep-validate + deploy-dev
+#   push tag v*-rc*       + deploy-staging
+#   push tag v* (stable)  + deploy-prod  (manual approval gate via GitHub Environment)
+#
+# OIDC federated credentials — no long-lived secrets stored in the repo.
+# Each GitHub Environment has its own federated credential subject claim:
+#   development: repo:corilo-dave/fkem:environment:development
+#   staging:     repo:corilo-dave/fkem:environment:staging
+#   production:  repo:corilo-dave/fkem:environment:production
+#
+# Required GitHub secrets (set per-environment or at repo level):
+#   AZURE_CLIENT_ID       — app registration client ID
+#   AZURE_TENANT_ID       — Entra tenant ID
+#   AZURE_SUBSCRIPTION_ID — a2812da7-0182-4473-b20b-5ff7c8167f3e
+#   SQL_ADMIN_PASSWORD    — SQL Server admin password (never in param files)
+#
+# See infra/README.md §Bootstrap for the one-time OIDC setup steps.
+
+name: Deploy FKEM
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+# Minimum permissions at workflow level; jobs elevate only what they need.
+permissions:
+  contents: read
+
+# Cancel in-progress runs for the same ref so rapid pushes don't queue.
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+# ---------------------------------------------------------------------------
+# Shared env
+# ---------------------------------------------------------------------------
+
+env:
+  BICEP_FILE: infra/main.bicep
+  DEPLOY_LOCATION: canadacentral
+
+# ===========================================================================
+# JOB 1 — Lint, typecheck, unit tests  (§5.4 stage 1)
+# No-op in v0.0: no application code exists yet.
+# v0.1: replace the placeholder step with:
+#   - biome check / eslint / prettier
+#   - tsc --noEmit
+#   - vitest run
+# ===========================================================================
+
+jobs:
+  lint-and-test:
+    name: Lint, typecheck, unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # TODO v0.1: uncomment and replace with real lint + test commands
+      - name: Placeholder — no app code in v0.0
+        run: echo "Lint and test stage is a no-op in v0.0. Wire up in v0.1."
+
+# ===========================================================================
+# JOB 2 — Bicep lint + validate  (runs on every trigger)
+# Catches syntax errors and linter warnings before any deployment attempt.
+# ===========================================================================
+
+  bicep-validate:
+    name: Bicep lint and validate
+    runs-on: ubuntu-latest
+    needs: lint-and-test
+    permissions:
+      id-token: write
+      contents: read
+      pull-requests: write  # allows posting what-if output as a PR comment
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Bicep CLI
+        run: |
+          curl -Lo bicep https://github.com/Azure/bicep/releases/latest/download/bicep-linux-x64
+          chmod +x bicep
+          sudo mv bicep /usr/local/bin/bicep
+
+      - name: bicep build (lint + compile check)
+        run: bicep build ${{ env.BICEP_FILE }}
+
+      # OIDC login — needed for what-if (read-only; uses dev credentials)
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # what-if runs against dev parameters so PRs show the expected diff
+      - name: Bicep what-if (dev)
+        id: whatif
+        run: |
+          az deployment sub what-if \
+            --name "fkem-whatif-${{ github.run_id }}" \
+            --location ${{ env.DEPLOY_LOCATION }} \
+            --template-file ${{ env.BICEP_FILE }} \
+            --parameters infra/parameters/dev.bicepparam \
+            --parameters sqlAdminPassword="${{ secrets.SQL_ADMIN_PASSWORD }}" \
+            --output table 2>&1 | tee whatif-output.txt
+
+      # Post the what-if result as a PR comment for visibility
+      - name: Post what-if to PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const output = fs.readFileSync('whatif-output.txt', 'utf8');
+            const body = `## Bicep what-if (dev)\n\`\`\`\n${output.slice(0, 60000)}\n\`\`\``;
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body
+            });
+
+# ===========================================================================
+# JOB 3 — Build Next.js + Docker image  (§5.4 stage 2)
+# No-op in v0.0: no Dockerfile exists yet.
+# v0.1: build the Next.js app, docker build, tag with git SHA.
+# ===========================================================================
+
+  build-image:
+    name: Build Docker image
+    runs-on: ubuntu-latest
+    needs: bicep-validate
+    if: github.event_name == 'push'  # skip on PRs
+    outputs:
+      image-tag: ${{ steps.tag.outputs.tag }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute image tag
+        id: tag
+        run: echo "tag=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+
+      # TODO v0.1: uncomment when Dockerfile exists
+      # - name: Build Docker image
+      #   run: docker build -t fkem:${{ steps.tag.outputs.tag }} .
+
+      - name: Placeholder — no Dockerfile in v0.0
+        run: echo "Docker build is a no-op in v0.0. Wire up in v0.1."
+
+# ===========================================================================
+# JOB 4 — Push image to ACR  (§5.4 stage 3)
+# No-op in v0.0: no image to push.
+# ===========================================================================
+
+  push-image:
+    name: Push to ACR
+    runs-on: ubuntu-latest
+    needs: build-image
+    if: github.event_name == 'push'
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # TODO v0.1: uncomment the real push steps below.
+      # The ACR login server is output from the Bicep deployment; for now
+      # it can be read from the dev deployment or stored as a variable.
+      #
+      # - name: Azure login (OIDC)
+      #   uses: azure/login@v2
+      #   with:
+      #     client-id: ${{ secrets.AZURE_CLIENT_ID }}
+      #     tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+      #     subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      #
+      # - name: ACR login
+      #   run: az acr login --name ${{ vars.ACR_NAME }}
+      #
+      # - name: Push image
+      #   run: |
+      #     docker tag fkem:${{ needs.build-image.outputs.image-tag }} \
+      #       ${{ vars.ACR_LOGIN_SERVER }}/fkem:${{ needs.build-image.outputs.image-tag }}
+      #     docker push ${{ vars.ACR_LOGIN_SERVER }}/fkem:${{ needs.build-image.outputs.image-tag }}
+
+      - name: Placeholder — no image in v0.0
+        run: echo "ACR push is a no-op in v0.0. Wire up in v0.1."
+
+# ===========================================================================
+# JOB 5 — Deploy to dev  (§5.4 stage 5: every merge to main)
+# ===========================================================================
+
+  deploy-dev:
+    name: Deploy → dev
+    runs-on: ubuntu-latest
+    needs: push-image
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment: development
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy Bicep — dev
+        id: deploy
+        run: |
+          az deployment sub create \
+            --name "fkem-dev-${{ github.run_id }}" \
+            --location ${{ env.DEPLOY_LOCATION }} \
+            --template-file ${{ env.BICEP_FILE }} \
+            --parameters infra/parameters/dev.bicepparam \
+            --parameters sqlAdminPassword="${{ secrets.SQL_ADMIN_PASSWORD }}" \
+            --query "properties.outputs" \
+            --output json | tee deployment-outputs.json
+
+      # TODO v0.1: update the Container App image after ACR push
+      # - name: Update Container App image
+      #   run: |
+      #     CONTAINER_APP=$(jq -r '.containerAppName.value' deployment-outputs.json)
+      #     RG=$(jq -r '.resourceGroupName.value' deployment-outputs.json)
+      #     ACR=$(jq -r '.acrLoginServer.value' deployment-outputs.json)
+      #     az containerapp update \
+      #       --name "$CONTAINER_APP" \
+      #       --resource-group "$RG" \
+      #       --image "$ACR/fkem:${{ github.sha }}"
+
+      - name: Print deployment outputs
+        run: |
+          echo "### Dev deployment outputs" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat deployment-outputs.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+# ===========================================================================
+# JOB 6 — Deploy to staging  (§5.4 stage 6: release candidate tag v*-rc*)
+# ===========================================================================
+
+  deploy-staging:
+    name: Deploy → staging
+    runs-on: ubuntu-latest
+    needs: push-image
+    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref, '-rc')
+    environment: staging
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy Bicep — staging
+        id: deploy
+        run: |
+          az deployment sub create \
+            --name "fkem-staging-${{ github.run_id }}" \
+            --location ${{ env.DEPLOY_LOCATION }} \
+            --template-file ${{ env.BICEP_FILE }} \
+            --parameters infra/parameters/staging.bicepparam \
+            --parameters sqlAdminPassword="${{ secrets.SQL_ADMIN_PASSWORD }}" \
+            --query "properties.outputs" \
+            --output json | tee deployment-outputs.json
+
+      - name: Print deployment outputs
+        run: |
+          echo "### Staging deployment outputs" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat deployment-outputs.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+# ===========================================================================
+# JOB 7 — Deploy to prod  (§5.4 stage 7: stable tag v*, manual approval gate)
+# The manual approval gate is enforced by the 'production' GitHub Environment.
+# Configure required reviewers in:
+#   GitHub → Settings → Environments → production → Required reviewers
+# ===========================================================================
+
+  deploy-prod:
+    name: Deploy → prod
+    runs-on: ubuntu-latest
+    needs: push-image
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-rc')
+    environment: production   # approval gate lives here
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # Run what-if against prod before the actual deployment.
+      # The approval reviewer sees this output in the Actions run before approving.
+      - name: Bicep what-if — prod (pre-approval preview)
+        run: |
+          az deployment sub what-if \
+            --name "fkem-prod-whatif-${{ github.run_id }}" \
+            --location ${{ env.DEPLOY_LOCATION }} \
+            --template-file ${{ env.BICEP_FILE }} \
+            --parameters infra/parameters/prod.bicepparam \
+            --parameters sqlAdminPassword="${{ secrets.SQL_ADMIN_PASSWORD }}" \
+            --output table
+
+      - name: Deploy Bicep — prod
+        id: deploy
+        run: |
+          az deployment sub create \
+            --name "fkem-prod-${{ github.run_id }}" \
+            --location ${{ env.DEPLOY_LOCATION }} \
+            --template-file ${{ env.BICEP_FILE }} \
+            --parameters infra/parameters/prod.bicepparam \
+            --parameters sqlAdminPassword="${{ secrets.SQL_ADMIN_PASSWORD }}" \
+            --query "properties.outputs" \
+            --output json | tee deployment-outputs.json
+
+      - name: Print deployment outputs
+        run: |
+          echo "### Prod deployment outputs" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat deployment-outputs.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
